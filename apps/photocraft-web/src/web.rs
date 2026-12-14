@@ -263,7 +263,7 @@ async fn fetch_bytes(url: &str, integrity: Option<&str>) -> Result<Vec<u8>, Stri
     let js = |e: wasm_bindgen::JsValue| format!("{e:?}");
     let window = web_sys::window().ok_or("no window")?;
     let init = web_sys::RequestInit::new();
-    init.set_mode(web_sys::RequestMode::SameOrigin);
+    init.set_mode(web_sys::RequestMode::Cors);
     if let Some(sri) = integrity {
         init.set_integrity(sri);
     }
