@@ -53,7 +53,7 @@ pub fn start() {
             log::error!("no document");
             return;
         };
-        let Some(canvas) = document.get_element_by_id(CANVAS_ID).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok()) else {
+        let Some(canvas) = crate::carrier::canvas(CANVAS_ID) else {
             log::error!("missing <canvas id=\"{CANVAS_ID}\">");
             return;
         };
@@ -80,7 +80,10 @@ pub fn start() {
         // Framed by OneOS (a declared parent origin): the host opens the image, takes every save and drives the assistant's runs.
         let bridge = host::Bridge::new();
         let failed_bridge = bridge.clone();
-        let result = eframe::WebRunner::new()
+        let runner = eframe::WebRunner::new();
+        crate::carrier::keep(&runner);
+        crate::carrier::keep(&runner);
+        let result = runner
             .start(
                 canvas,
                 options,
@@ -255,6 +258,8 @@ async fn fetch_bytes(url: &str, integrity: Option<&str>) -> Result<Vec<u8>, Stri
     if !served_fonts::is_relative_path(url) {
         return Err("url must be a relative path".into());
     }
+    // Frameless, the page is the host's: a relative path is under the editor's files (`__craftHost.libs`).
+    let url = &crate::carrier::libs().map_or_else(|| url.to_string(), |base| format!("{base}/{}", url.trim_start_matches("./")));
     let js = |e: wasm_bindgen::JsValue| format!("{e:?}");
     let window = web_sys::window().ok_or("no window")?;
     let init = web_sys::RequestInit::new();
@@ -496,6 +501,7 @@ impl eframe::App for WebShell {
 }
 
 fn services(inbox: Inbox, place_inbox: Inbox, cursor_pos: photocraft_ui_egui::CursorPosFn, host: Option<&host::Bridge>) -> Services {
+    let hosted = host.is_some();
     Services {
         screen_pick: screen_color_service(),
         import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
@@ -556,7 +562,11 @@ fn services(inbox: Inbox, place_inbox: Inbox, cursor_pos: photocraft_ui_egui::Cu
         cursor_pos: Some(cursor_pos),
         // Preferences live in the browser's localStorage.
         load_prefs: Some(Box::new(|| local_storage()?.get_item(PREFS_KEY).ok().flatten())),
-        save_prefs: Some(Box::new(|text: &str| local_storage().ok_or("no localStorage")?.set_item(PREFS_KEY, text).map_err(|e| format!("{e:?}")))),
+        // Hosted the page's storage is the host's, shared by whoever signs in there: no recent file names in it.
+        save_prefs: Some(Box::new(move |text: &str| {
+            let text = if hosted { crate::hosted_prefs::without_recent_files(text) } else { text.to_string() };
+            local_storage().ok_or("no localStorage")?.set_item(PREFS_KEY, &text).map_err(|e| format!("{e:?}"))
+        })),
         ..Default::default()
     }
 }
